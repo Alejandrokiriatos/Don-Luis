@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.text.InputType
@@ -23,6 +25,10 @@ class TranslatorKeyboardService : InputMethodService() {
     private val light = Color.rgb(244, 247, 255)
     private val muted = Color.rgb(164, 176, 202)
     private val typed = StringBuilder()
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var previewRunnable: Runnable? = null
+    private var previewSource = ""
+    private var translatedDraft = ""
     private var translateMode = true
     private var sensitiveField = false
     private var previewCard: LinearLayout? = null
@@ -45,9 +51,13 @@ class TranslatorKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         sensitiveField = info?.inputType?.let { isSensitiveInputType(it) } ?: false
         translateMode = !sensitiveField && LanguagePreferences.translateMode(this)
+        cancelPreviewTranslation()
         typed.clear()
+        previewSource = ""
+        translatedDraft = ""
         lastClipboardText = ""
         refreshPreviews()
+        resultPreview?.text = "Escribe y espera para ver la traducción."
         if (sensitiveField) {
             hideClipboardPanel()
             resultPreview?.text = "Modo seguro: traducción y portapapeles desactivados."
@@ -57,10 +67,12 @@ class TranslatorKeyboardService : InputMethodService() {
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         unregisterClipboardListener()
+        cancelPreviewTranslation()
         super.onFinishInputView(finishingInput)
     }
     override fun onDestroy() {
         unregisterClipboardListener()
+        cancelPreviewTranslation()
         super.onDestroy()
     }
 
@@ -127,7 +139,7 @@ class TranslatorKeyboardService : InputMethodService() {
             background = rounded(Color.rgb(7, 57, 42), 14, green)
         }
         resultCardView?.addView(label("✓  TRADUCCIÓN", 10f, Color.rgb(90, 240, 155), true))
-        resultPreview = label("Pulsa Traducir para insertar el resultado.", 15f, light)
+        resultPreview = label("Escribe y espera para ver la traducción.", 15f, light)
         resultCardView?.addView(resultPreview)
         container.addView(resultCardView, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(4) })
 
@@ -142,7 +154,7 @@ class TranslatorKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
         }, LinearLayout.LayoutParams(0, dp(35), 1f))
-        tools.addView(keyButton("Traducir", blue, light) { translateTypedText() },
+        tools.addView(keyButton("Insertar", blue, light) { translateTypedText() },
             LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(6) })
         tools.addView(keyButton("Borrar", panel, light) {
             typed.clear()
@@ -189,12 +201,17 @@ class TranslatorKeyboardService : InputMethodService() {
         parent.addView(line, matchWrap().apply { topMargin = dp(5) })
     }
     private fun typeKey(key: String) {
-        if (translateMode && !sensitiveField) { typed.append(key); refreshPreviews() }
-        else currentInputConnection?.commitText(key, 1)
+        if (translateMode && !sensitiveField) {
+            typed.append(key)
+            refreshPreviews()
+            schedulePreviewTranslation()
+        } else currentInputConnection?.commitText(key, 1)
     }
     private fun backspace() {
-        if (translateMode && typed.isNotEmpty()) {
-            typed.deleteCharAt(typed.length - 1); refreshPreviews()
+        if (translateMode && !sensitiveField && typed.isNotEmpty()) {
+            typed.deleteCharAt(typed.length - 1)
+            refreshPreviews()
+            schedulePreviewTranslation()
         } else currentInputConnection?.deleteSurroundingText(1, 0)
     }
     private fun translateTypedText() {
@@ -204,17 +221,63 @@ class TranslatorKeyboardService : InputMethodService() {
         }
         val original = typed.toString().trim()
         if (original.isEmpty()) { resultPreview?.text = "Escribe primero un texto."; return }
+        if (translatedDraft.isNotBlank() && previewSource == original) {
+            commitTranslatedText(translatedDraft)
+            return
+        }
         resultPreview?.text = "Preparando los idiomas…"
         TranslationEngine.translate(
             LanguagePreferences.source(this), LanguagePreferences.target(this), original,
-            onSuccess = { translated ->
-                resultPreview?.text = translated
-                currentInputConnection?.commitText(translated, 1)
-                typed.clear()
-                refreshPreviews()
-            },
+            onSuccess = { commitTranslatedText(it) },
             onError = { resultPreview?.text = it }
         )
+    }
+
+    private fun commitTranslatedText(translated: String) {
+        currentInputConnection?.commitText(translated, 1)
+        typed.clear()
+        translatedDraft = ""
+        previewSource = ""
+        refreshPreviews()
+        resultPreview?.text = "Traducción insertada."
+    }
+
+    private fun schedulePreviewTranslation() {
+        cancelPreviewTranslation()
+        val snapshot = typed.toString().trim()
+        translatedDraft = ""
+        previewSource = snapshot
+        if (snapshot.isEmpty()) {
+            resultPreview?.text = "Escribe y espera para ver la traducción."
+            return
+        }
+        resultPreview?.text = "Traduciendo…"
+        val task = Runnable {
+            TranslationEngine.translate(
+                LanguagePreferences.source(this),
+                LanguagePreferences.target(this),
+                snapshot,
+                onSuccess = { translated ->
+                    if (!sensitiveField && translateMode && typed.toString().trim() == snapshot) {
+                        translatedDraft = translated
+                        previewSource = snapshot
+                        resultPreview?.text = translated
+                    }
+                },
+                onError = { message ->
+                    if (!sensitiveField && translateMode && typed.toString().trim() == snapshot) {
+                        resultPreview?.text = message
+                    }
+                }
+            )
+        }
+        previewRunnable = task
+        previewHandler.postDelayed(task, 700L)
+    }
+
+    private fun cancelPreviewTranslation() {
+        previewRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewRunnable = null
     }
     private fun commitOrAction() {
         if (translateMode && typed.isNotEmpty()) { translateTypedText(); return }
