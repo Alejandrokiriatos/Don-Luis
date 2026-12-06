@@ -1,7 +1,5 @@
 package com.alexandrokiriatos.donluiskeyboard
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -33,13 +31,6 @@ class TranslatorKeyboardService : InputMethodService() {
     private var sensitiveField = false
     private var previewCard: LinearLayout? = null
     private var resultCardView: LinearLayout? = null
-    private var clipboardManager: ClipboardManager? = null
-    private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
-    private var lastClipboardText = ""
-    private var clipboardPanel: LinearLayout? = null
-    private var clipboardOriginal: TextView? = null
-    private var clipboardTranslation: TextView? = null
-    private var pendingClipboardTranslation = ""
     private var typedPreview: TextView? = null
     private var resultPreview: TextView? = null
 
@@ -55,18 +46,13 @@ class TranslatorKeyboardService : InputMethodService() {
         typed.clear()
         previewSource = ""
         translatedDraft = ""
-        lastClipboardText = ""
         refreshPreviews()
         resultPreview?.text = "Escribe y espera para ver la traducción."
         if (sensitiveField) {
-            hideClipboardPanel()
             resultPreview?.text = "Modo seguro: traducción y portapapeles desactivados."
         }
-        registerClipboardListener()
-        if (!sensitiveField) readCurrentClipboard()
     }
     override fun onFinishInputView(finishingInput: Boolean) {
-        unregisterClipboardListener()
         cancelPreviewTranslation()
         super.onFinishInputView(finishingInput)
     }
@@ -82,29 +68,6 @@ class TranslatorKeyboardService : InputMethodService() {
             setPadding(dp(6), dp(5), dp(6), dp(5))
             setBackgroundColor(navy)
         }
-        clipboardPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(Color.rgb(21, 31, 57), 16, blue)
-            visibility = View.GONE
-        }
-        clipboardPanel?.addView(label("▤  Texto copiado · traducción automática", 13f, blue, true))
-        clipboardOriginal = label("", 13f, muted)
-        clipboardTranslation = label("Traduciendo…", 16f, light, true)
-        clipboardPanel?.addView(clipboardOriginal)
-        clipboardPanel?.addView(clipboardTranslation)
-        val clipButtons = row()
-        clipButtons.addView(keyButton("Usar traducción", blue, light) {
-            if (pendingClipboardTranslation.isNotBlank()) {
-                currentInputConnection?.commitText(pendingClipboardTranslation, 1)
-                hideClipboardPanel()
-            }
-        }, weightParams())
-        clipButtons.addView(keyButton("Cerrar", panel, light) { hideClipboardPanel() },
-            LinearLayout.LayoutParams(dp(78), dp(40)).apply { leftMargin = dp(6) })
-        clipboardPanel?.addView(clipButtons)
-        container.addView(clipboardPanel, matchWrap())
-
         val languages = row().apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(3), dp(2), dp(3), dp(4))
@@ -294,56 +257,6 @@ class TranslatorKeyboardService : InputMethodService() {
         typedPreview?.text = typed.toString().ifBlank { "Tu texto aparecerá aquí…" }
     }
 
-    private fun registerClipboardListener() {
-        if (sensitiveField || !LanguagePreferences.autoClipboard(this)) return
-        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-            val clip = clipboardManager?.primaryClip
-            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
-                ?.coerceToText(this)?.toString()?.trim().orEmpty()
-            if (text.length >= 3 && text != lastClipboardText) {
-                lastClipboardText = text
-                translateCopiedText(text)
-            }
-        }
-        clipboardManager?.addPrimaryClipChangedListener(clipboardListener!!)
-    }
-    private fun readCurrentClipboard() {
-        if (sensitiveField || !LanguagePreferences.autoClipboard(this)) return
-        val clip = clipboardManager?.primaryClip ?: return
-        val text = if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty() else ""
-        if (text.length >= 3 && text != lastClipboardText) {
-            lastClipboardText = text
-            translateCopiedText(text)
-        }
-    }
-    private fun unregisterClipboardListener() {
-        clipboardListener?.let { clipboardManager?.removePrimaryClipChangedListener(it) }
-        clipboardListener = null
-    }
-    private fun translateCopiedText(text: String) {
-        previewCard?.visibility = View.GONE
-        resultCardView?.visibility = View.GONE
-        clipboardPanel?.visibility = View.VISIBLE
-        clipboardOriginal?.text = "Original: $text"
-        clipboardTranslation?.text = "Detectando idioma y traduciendo…"
-        pendingClipboardTranslation = ""
-        TranslationEngine.translateClipboard(
-            text, LanguagePreferences.source(this), LanguagePreferences.target(this),
-            onSuccess = { translated, from, to ->
-                pendingClipboardTranslation = translated
-                clipboardTranslation?.text =
-                    "${LanguageCatalog.byTag(from).label} → ${LanguageCatalog.byTag(to).label}\n$translated"
-            },
-            onError = { clipboardTranslation?.text = it }
-        )
-    }
-    private fun hideClipboardPanel() {
-        clipboardPanel?.visibility = View.GONE
-        previewCard?.visibility = View.VISIBLE
-        resultCardView?.visibility = View.VISIBLE
-        pendingClipboardTranslation = ""
-    }
     private fun isSensitiveInputType(inputType: Int): Boolean {
         val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
