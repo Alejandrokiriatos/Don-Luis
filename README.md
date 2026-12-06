@@ -33,7 +33,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 4. Regresa y pulsa **Seleccionar como teclado**.
 5. Ábrelo desde WhatsApp, Telegram u otra aplicación.
 
-Para traducir lo que escribes, mantén activo **Traducir**, escribe la frase y pulsa **Traducir**. Para traducir lo que copias, copia un mensaje mientras el teclado está abierto; aparecerá una tarjeta con el original y la traducción.
+Para traducir lo que escribes, mantén activo **Traducir** y escribe la frase. Al dejar de escribir durante aproximadamente 700 ms, el resultado aparece en la tarjeta verde. Pulsa **Insertar** o la tecla azul de acción para colocar la traducción en el campo del chat. Desactiva el modo **Traducir** para escribir directamente sin traducción. Para traducir lo que copias, copia un mensaje y abre el teclado; aparecerá una tarjeta con el original y la traducción cuando Android permita el acceso al portapapeles.
 
 ## Límites de esta primera versión
 La fila de símbolos y los ajustes avanzados quedan para la siguiente iteración. Android y algunas aplicaciones pueden restringir el acceso al portapapeles según el foco y la versión del sistema; la app no intenta eludir esas protecciones.
