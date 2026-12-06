@@ -43,6 +43,7 @@ class TranslatorKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         sensitiveField = info?.inputType?.let { isSensitiveInputType(it) } ?: false
         translateMode = !sensitiveField && LanguagePreferences.translateMode(this)
+        translationVisible = false
         cancelPreviewTranslation()
         typed.clear()
         previewSource = ""
