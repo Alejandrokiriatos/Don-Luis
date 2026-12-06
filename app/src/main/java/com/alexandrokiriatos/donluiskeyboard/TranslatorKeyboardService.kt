@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
 import android.view.View
+import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.LinearLayout
@@ -23,6 +24,9 @@ class TranslatorKeyboardService : InputMethodService() {
     private val muted = Color.rgb(164, 176, 202)
     private val typed = StringBuilder()
     private var translateMode = true
+    private var sensitiveField = false
+    private var previewCard: LinearLayout? = null
+    private var resultCardView: LinearLayout? = null
     private var clipboardManager: ClipboardManager? = null
     private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private var lastClipboardText = ""
@@ -39,9 +43,16 @@ class TranslatorKeyboardService : InputMethodService() {
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        sensitiveField = info?.inputType?.let { isSensitiveInputType(it) } ?: false
+        translateMode = !sensitiveField && LanguagePreferences.translateMode(this)
         typed.clear()
         refreshPreviews()
+        if (sensitiveField) {
+            hideClipboardPanel()
+            resultPreview?.text = "Modo seguro: traducción y portapapeles desactivados."
+        }
         registerClipboardListener()
+        if (!sensitiveField) readCurrentClipboard()
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         unregisterClipboardListener()
@@ -99,32 +110,36 @@ class TranslatorKeyboardService : InputMethodService() {
         }, LinearLayout.LayoutParams(dp(38), dp(34)).apply { leftMargin = dp(4) })
         container.addView(languages, matchWrap())
 
-        val previewCard = LinearLayout(this).apply {
+        previewCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(9), dp(12), dp(9))
             background = rounded(Color.rgb(18, 34, 66), 14, blue)
         }
-        previewCard.addView(label("ESCRIBES", 10f, muted, true))
+        previewCard?.addView(label("ESCRIBES", 10f, muted, true))
         typedPreview = label("Tu texto aparecerá aquí…", 16f, light)
-        previewCard.addView(typedPreview)
+        previewCard?.addView(typedPreview)
         container.addView(previewCard, matchWrap())
 
-        val resultCard = LinearLayout(this).apply {
+        resultCardView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(9), dp(12), dp(9))
             background = rounded(Color.rgb(7, 57, 42), 14, green)
         }
-        resultCard.addView(label("✓  TRADUCCIÓN", 10f, Color.rgb(90, 240, 155), true))
+        resultCardView?.addView(label("✓  TRADUCCIÓN", 10f, Color.rgb(90, 240, 155), true))
         resultPreview = label("Pulsa Traducir para insertar el resultado.", 15f, light)
-        resultCard.addView(resultPreview)
-        container.addView(resultCard, LinearLayout.LayoutParams(-1, dp(64)).apply { topMargin = dp(6) })
+        resultCardView?.addView(resultPreview)
+        container.addView(resultCardView, LinearLayout.LayoutParams(-1, dp(64)).apply { topMargin = dp(6) })
 
         val tools = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
         tools.addView(keyButton(if (translateMode) "Traducir ✓" else "Normal", panel, light) {
-            translateMode = !translateMode
-            LanguagePreferences.setTranslateMode(this, translateMode)
-            typed.clear()
-            setInputView(buildKeyboard())
+            if (sensitiveField) {
+                Toast.makeText(this, "Desactivado en campos protegidos.", Toast.LENGTH_SHORT).show()
+            } else {
+                translateMode = !translateMode
+                LanguagePreferences.setTranslateMode(this, translateMode)
+                typed.clear()
+                setInputView(buildKeyboard())
+            }
         }, LinearLayout.LayoutParams(0, dp(39), 1f))
         tools.addView(keyButton("Traducir", blue, light) { translateTypedText() },
             LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(6) })
@@ -173,7 +188,7 @@ class TranslatorKeyboardService : InputMethodService() {
         parent.addView(line, matchWrap().apply { topMargin = dp(5) })
     }
     private fun typeKey(key: String) {
-        if (translateMode) { typed.append(key); refreshPreviews() }
+        if (translateMode && !sensitiveField) { typed.append(key); refreshPreviews() }
         else currentInputConnection?.commitText(key, 1)
     }
     private fun backspace() {
@@ -182,6 +197,10 @@ class TranslatorKeyboardService : InputMethodService() {
         } else currentInputConnection?.deleteSurroundingText(1, 0)
     }
     private fun translateTypedText() {
+        if (sensitiveField) {
+            resultPreview?.text = "La traducción está desactivada en campos protegidos."
+            return
+        }
         val original = typed.toString().trim()
         if (original.isEmpty()) { resultPreview?.text = "Escribe primero un texto."; return }
         resultPreview?.text = "Preparando los idiomas…"
@@ -212,7 +231,7 @@ class TranslatorKeyboardService : InputMethodService() {
     }
 
     private fun registerClipboardListener() {
-        if (!LanguagePreferences.autoClipboard(this)) return
+        if (sensitiveField || !LanguagePreferences.autoClipboard(this)) return
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
             val clip = clipboardManager?.primaryClip
@@ -225,11 +244,22 @@ class TranslatorKeyboardService : InputMethodService() {
         }
         clipboardManager?.addPrimaryClipChangedListener(clipboardListener!!)
     }
+    private fun readCurrentClipboard() {
+        if (sensitiveField || !LanguagePreferences.autoClipboard(this)) return
+        val clip = clipboardManager?.primaryClip ?: return
+        val text = if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty() else ""
+        if (text.length >= 3 && text != lastClipboardText) {
+            lastClipboardText = text
+            translateCopiedText(text)
+        }
+    }
     private fun unregisterClipboardListener() {
         clipboardListener?.let { clipboardManager?.removePrimaryClipChangedListener(it) }
         clipboardListener = null
     }
     private fun translateCopiedText(text: String) {
+        previewCard?.visibility = View.GONE
+        resultCardView?.visibility = View.GONE
         clipboardPanel?.visibility = View.VISIBLE
         clipboardOriginal?.text = "Original: $text"
         clipboardTranslation?.text = "Detectando idioma y traduciendo…"
@@ -246,7 +276,19 @@ class TranslatorKeyboardService : InputMethodService() {
     }
     private fun hideClipboardPanel() {
         clipboardPanel?.visibility = View.GONE
+        previewCard?.visibility = View.VISIBLE
+        resultCardView?.visibility = View.VISIBLE
         pendingClipboardTranslation = ""
+    }
+    private fun isSensitiveInputType(inputType: Int): Boolean {
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return (inputClass == InputType.TYPE_CLASS_TEXT &&
+            (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
+            (inputClass == InputType.TYPE_CLASS_NUMBER &&
+             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
     }
 
     private fun row() = LinearLayout(this).apply {
