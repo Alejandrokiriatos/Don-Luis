@@ -28,8 +28,28 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug APK
         run: gradle assembleDebug
-      - name: Upload APK
+      - name: Decode permanent signing key
+        if: github.event_name != 'pull_request'
+        env:
+          DONLUIS_KEYSTORE_BASE64: ${{ secrets.DONLUIS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DONLUIS_KEYSTORE_BASE64" ]; then
+            echo "Missing DONLUIS_KEYSTORE_BASE64 repository secret."
+            exit 1
+          fi
+          echo "$DONLUIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/donluis-release.jks"
+          echo "DONLUIS_KEYSTORE_PATH=$RUNNER_TEMP/donluis-release.jks" >> "$GITHUB_ENV"
+      - name: Build permanently signed release APK
+        if: github.event_name != 'pull_request'
+        env:
+          DONLUIS_KEYSTORE_PASSWORD: ${{ secrets.DONLUIS_KEYSTORE_PASSWORD }}
+          DONLUIS_KEY_ALIAS: ${{ secrets.DONLUIS_KEY_ALIAS }}
+          DONLUIS_KEY_PASSWORD: ${{ secrets.DONLUIS_KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: traductor-teclado-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: don-luis-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
