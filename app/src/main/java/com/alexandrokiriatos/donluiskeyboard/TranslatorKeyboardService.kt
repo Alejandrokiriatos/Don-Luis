@@ -28,6 +28,7 @@ class TranslatorKeyboardService : InputMethodService() {
     private var previewSource = ""
     private var translatedDraft = ""
     private var translateMode = true
+    private var translationVisible = false
     private var sensitiveField = false
     private var previewCard: LinearLayout? = null
     private var resultCardView: LinearLayout? = null
@@ -57,7 +58,6 @@ class TranslatorKeyboardService : InputMethodService() {
         super.onFinishInputView(finishingInput)
     }
     override fun onDestroy() {
-        unregisterClipboardListener()
         cancelPreviewTranslation()
         super.onDestroy()
     }
@@ -104,16 +104,25 @@ class TranslatorKeyboardService : InputMethodService() {
         resultCardView?.addView(label("✓  TRADUCCIÓN", 10f, Color.rgb(90, 240, 155), true))
         resultPreview = label("Escribe y espera para ver la traducción.", 15f, light)
         resultCardView?.addView(resultPreview)
+        resultCardView?.visibility = if (translationVisible) View.VISIBLE else View.GONE
         container.addView(resultCardView, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(4) })
 
         val tools = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
-        tools.addView(keyButton(if (translateMode) "Traducir ✓" else "Normal", panel, light) {
+        tools.addView(keyButton(if (translationVisible) "Ocultar traducción" else "🌐 Traducir", panel, light) {
             if (sensitiveField) {
                 Toast.makeText(this, "Desactivado en campos protegidos.", Toast.LENGTH_SHORT).show()
             } else {
-                translateMode = !translateMode
-                LanguagePreferences.setTranslateMode(this, translateMode)
-                typed.clear()
+                translationVisible = !translationVisible
+                resultCardView?.visibility = if (translationVisible) View.VISIBLE else View.GONE
+                if (translationVisible) {
+                    resultPreview?.text = "Preparando traducción…"
+                    schedulePreviewTranslation()
+                } else {
+                    cancelPreviewTranslation()
+                    translatedDraft = ""
+                    resultPreview?.text = "Traducción oculta."
+                }
+                // Rebuild so the button label and optional panel stay in sync.
                 setInputView(buildKeyboard())
             }
         }, LinearLayout.LayoutParams(0, dp(35), 1f))
@@ -207,6 +216,7 @@ class TranslatorKeyboardService : InputMethodService() {
 
     private fun schedulePreviewTranslation() {
         cancelPreviewTranslation()
+        if (!translationVisible || sensitiveField) return
         val snapshot = typed.toString().trim()
         translatedDraft = ""
         previewSource = snapshot
@@ -214,7 +224,7 @@ class TranslatorKeyboardService : InputMethodService() {
             resultPreview?.text = "Escribe y espera para ver la traducción."
             return
         }
-        resultPreview?.text = "Traduciendo…"
+        resultPreview?.text = "Preparando traducción…"
         val task = Runnable {
             TranslationEngine.translate(
                 LanguagePreferences.source(this),
