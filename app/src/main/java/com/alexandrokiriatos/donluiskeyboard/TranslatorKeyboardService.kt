@@ -46,6 +46,7 @@ class TranslatorKeyboardService : InputMethodService() {
         sensitiveField = info?.inputType?.let { isSensitiveInputType(it) } ?: false
         translateMode = !sensitiveField && LanguagePreferences.translateMode(this)
         typed.clear()
+        lastClipboardText = ""
         refreshPreviews()
         if (sensitiveField) {
             hideClipboardPanel()
@@ -66,7 +67,7 @@ class TranslatorKeyboardService : InputMethodService() {
     private fun buildKeyboard(): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(7), dp(8), dp(7), dp(9))
+            setPadding(dp(6), dp(5), dp(6), dp(5))
             setBackgroundColor(navy)
         }
         clipboardPanel = LinearLayout(this).apply {
@@ -94,7 +95,7 @@ class TranslatorKeyboardService : InputMethodService() {
 
         val languages = row().apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), dp(4), dp(3), dp(7))
+            setPadding(dp(3), dp(2), dp(3), dp(4))
         }
         val source = LanguageCatalog.byTag(LanguagePreferences.source(this))
         val target = LanguageCatalog.byTag(LanguagePreferences.target(this))
@@ -112,7 +113,7 @@ class TranslatorKeyboardService : InputMethodService() {
 
         previewCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rounded(Color.rgb(18, 34, 66), 14, blue)
         }
         previewCard?.addView(label("ESCRIBES", 10f, muted, true))
@@ -128,9 +129,9 @@ class TranslatorKeyboardService : InputMethodService() {
         resultCardView?.addView(label("✓  TRADUCCIÓN", 10f, Color.rgb(90, 240, 155), true))
         resultPreview = label("Pulsa Traducir para insertar el resultado.", 15f, light)
         resultCardView?.addView(resultPreview)
-        container.addView(resultCardView, LinearLayout.LayoutParams(-1, dp(64)).apply { topMargin = dp(6) })
+        container.addView(resultCardView, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(4) })
 
-        val tools = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
+        val tools = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
         tools.addView(keyButton(if (translateMode) "Traducir ✓" else "Normal", panel, light) {
             if (sensitiveField) {
                 Toast.makeText(this, "Desactivado en campos protegidos.", Toast.LENGTH_SHORT).show()
@@ -140,32 +141,32 @@ class TranslatorKeyboardService : InputMethodService() {
                 typed.clear()
                 setInputView(buildKeyboard())
             }
-        }, LinearLayout.LayoutParams(0, dp(39), 1f))
+        }, LinearLayout.LayoutParams(0, dp(35), 1f))
         tools.addView(keyButton("Traducir", blue, light) { translateTypedText() },
             LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(6) })
         tools.addView(keyButton("Borrar", panel, light) {
             typed.clear()
             resultPreview?.text = "Texto borrado."
             refreshPreviews()
-        }, LinearLayout.LayoutParams(dp(72), dp(39)).apply { leftMargin = dp(6) })
+        }, LinearLayout.LayoutParams(dp(72), dp(35)).apply { leftMargin = dp(6) })
         container.addView(tools, matchWrap())
 
         addKeyRow(container, listOf("q","w","e","r","t","y","u","i","o","p"))
         addKeyRow(container, listOf("a","s","d","f","g","h","j","k","l","ñ"))
         val third = row()
-        third.addView(keyButton("⇧", panel, light) {}, LinearLayout.LayoutParams(0, dp(43), 1.25f))
+        third.addView(keyButton("⇧", panel, light) {}, LinearLayout.LayoutParams(0, dp(39), 1.25f))
         listOf("z","x","c","v","b","n","m").forEach { key ->
             third.addView(keyButton(key, panel, light) { typeKey(key) },
                 LinearLayout.LayoutParams(0, dp(43), 1f).apply { leftMargin = dp(3) })
         }
         third.addView(keyButton("⌫", panel, light) { backspace() },
             LinearLayout.LayoutParams(0, dp(43), 1.25f).apply { leftMargin = dp(3) })
-        container.addView(third, matchWrap().apply { topMargin = dp(5) })
+        container.addView(third, matchWrap().apply { topMargin = dp(4) })
 
         val bottom = row()
         bottom.addView(keyButton("?123", panel, light) {
             Toast.makeText(this, "La fila de símbolos se ampliará en una siguiente versión.", Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(dp(54), dp(44)))
+        }, LinearLayout.LayoutParams(dp(54), dp(40)))
         bottom.addView(keyButton("☺", panel, light) { typeKey("😊") },
             LinearLayout.LayoutParams(dp(45), dp(44)).apply { leftMargin = dp(4) })
         bottom.addView(keyButton("Español", panel, light) { typeKey(" ") },
