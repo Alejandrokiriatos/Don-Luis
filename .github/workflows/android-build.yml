@@ -26,21 +26,27 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      - name: Build debug APK (test only)
         run: gradle assembleDebug
-      - name: Decode permanent signing key
+      - name: Check release signing secrets
+        id: signing
         if: github.event_name != 'pull_request'
         env:
-          DONLUIS_KEYSTORE_BASE64: ${{ secrets.DONLUIS_KEYSTORE_BASE64 }}
+          KEYSTORE: ${{ secrets.DONLUIS_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DONLUIS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DONLUIS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DONLUIS_KEY_PASSWORD }}
         run: |
-          if [ -z "$DONLUIS_KEYSTORE_BASE64" ]; then
-            echo "Missing DONLUIS_KEYSTORE_BASE64 repository secret."
-            exit 1
+          if [ -n "$KEYSTORE" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/donluis-release.jks"
+            echo "DONLUIS_KEYSTORE_PATH=$RUNNER_TEMP/donluis-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Permanent signing secrets are not configured yet; skipping release APK."
           fi
-          echo "$DONLUIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/donluis-release.jks"
-          echo "DONLUIS_KEYSTORE_PATH=$RUNNER_TEMP/donluis-release.jks" >> "$GITHUB_ENV"
       - name: Build permanently signed release APK
-        if: github.event_name != 'pull_request'
+        if: steps.signing.outputs.ready == 'true'
         env:
           DONLUIS_KEYSTORE_PASSWORD: ${{ secrets.DONLUIS_KEYSTORE_PASSWORD }}
           DONLUIS_KEY_ALIAS: ${{ secrets.DONLUIS_KEY_ALIAS }}
@@ -53,3 +59,4 @@ jobs:
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: warn
